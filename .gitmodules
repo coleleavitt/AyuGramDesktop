@@ -20,7 +20,7 @@
 	ignore = untracked
 [submodule "Telegram/lib_base"]
 	path = Telegram/lib_base
-	url = https://github.com/desktop-app/lib_base.git
+	url = https://github.com/coleleavitt/lib_base.git
 	ignore = untracked
 [submodule "Telegram/codegen"]
 	path = Telegram/codegen

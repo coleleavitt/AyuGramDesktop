@@ -13,12 +13,18 @@ jobs:
       image: ubuntu:26.10
     env:
       DEBIAN_FRONTEND: noninteractive
+      CCACHE_DIR: /ccache
+      CCACHE_MAXSIZE: 3G
+      CCACHE_COMPRESS: "true"
+      CCACHE_NOHASHDIR: "true"
+      # needed for hits on targets built with precompiled headers
+      CCACHE_SLOPPINESS: pch_defines,time_macros,include_file_mtime,include_file_ctime
 
     steps:
       - name: Base tools.
         run: |
           apt-get update
-          apt-get install -y --no-install-recommends ca-certificates git curl build-essential cmake ninja-build pkg-config python3 clang lld
+          apt-get install -y --no-install-recommends ca-certificates git curl build-essential cmake ninja-build pkg-config python3 clang lld ccache
 
       - name: Clone.
         uses: actions/checkout@v6
@@ -110,6 +116,13 @@ jobs:
           path: /opt/tde2e
           key: tde2e-ubuntu2610-51743dfd01dff6179e2d8f7095729caa4e2222e9
 
+      - name: ccache restore.
+        uses: actions/cache/restore@v5
+        with:
+          path: /ccache
+          key: ccache-ubuntu2610-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: ccache-ubuntu2610-
+
       - name: AyuGram configure.
         env:
           CFLAGS: -Wno-error
@@ -118,8 +131,11 @@ jobs:
           # Ubuntu's protobuf 3.21 ships no CMake config, only FindProtobuf
           sed -i 's/-Werror//' Telegram/ThirdParty/dispatch/cmake/modules/DispatchCompilerWarnings.cmake
           sed -i 's/find_package(protobuf REQUIRED CONFIG)/find_package(Protobuf REQUIRED)/' cmake/external/cld3/CMakeLists.txt
+          echo "CCACHE_BASEDIR=$GITHUB_WORKSPACE" >> "$GITHUB_ENV"
           cmake -S . -B build -G Ninja \
             -DCMAKE_BUILD_TYPE=Release \
+            -DCMAKE_C_COMPILER_LAUNCHER=ccache \
+            -DCMAKE_CXX_COMPILER_LAUNCHER=ccache \
             -DCMAKE_PREFIX_PATH='/opt/tg_owt;/opt/tde2e' \
             -DQT_VERSION_MAJOR=6 \
             -DTDESKTOP_API_ID=2040 \
@@ -130,8 +146,21 @@ jobs:
       - name: AyuGram build.
         env:
           GI_GIR_PATH: /usr/lib/x86_64-linux-gnu/gir-1.0:/usr/share/gir-1.0
-          CPLUS_INCLUDE_PATH: /usr/include/minizip
-        run: cmake --build build
+        run: |
+          ccache -z
+          cmake --build build
+
+      - name: ccache stats.
+        if: always()
+        run: ccache -s -v || true
+
+      # Saved even when the build fails, so the next run resumes from the objects compiled so far.
+      - name: ccache save.
+        if: always()
+        uses: actions/cache/save@v5
+        with:
+          path: /ccache
+          key: ccache-ubuntu2610-${{ github.run_id }}-${{ github.run_attempt }}
 
       - name: Check.
         run: |
