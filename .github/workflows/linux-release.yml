@@ -128,6 +128,8 @@ jobs:
             -DDESKTOP_APP_DISABLE_CRASH_REPORTS=ON
 
       - name: AyuGram build.
+        env:
+          GI_GIR_PATH: /usr/lib/x86_64-linux-gnu/gir-1.0:/usr/share/gir-1.0
         run: cmake --build build
 
       - name: Check.
