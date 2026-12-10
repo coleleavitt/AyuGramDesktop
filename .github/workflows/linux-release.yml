@@ -39,7 +39,7 @@ jobs:
             libwayland-dev libxkbcommon-dev libegl-dev libgl-dev libx11-dev libx11-xcb-dev \
             libxcb1-dev libxcb-keysyms1-dev libxcomposite-dev libxdamage-dev libxext-dev \
             libxfixes-dev libxrandr-dev libxrender-dev libxtst-dev libxi-dev libasound2-dev \
-            libpulse-dev libopenh264-dev libsrtp2-dev
+            libpulse-dev zlib1g-dev libopenh264-dev libsrtp2-dev
 
       - name: ada.
         run: |
@@ -77,16 +77,36 @@ jobs:
           cmake --build build
           cmake --install build
 
+      - name: tde2e cache.
+        id: tde2e-cache
+        uses: actions/cache@v5
+        with:
+          path: /opt/tde2e
+          key: tde2e-ubuntu2610-51743dfd01dff6179e2d8f7095729caa4e2222e9
+
+      - name: tde2e.
+        if: steps.tde2e-cache.outputs.cache-hit != 'true'
+        run: |
+          git init /tmp/tde2e
+          cd /tmp/tde2e
+          git remote add origin https://github.com/tdlib/td.git
+          git fetch --depth=1 origin 51743dfd01dff6179e2d8f7095729caa4e2222e9
+          git reset --hard FETCH_HEAD
+          cmake -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DTD_E2E_ONLY=ON -DCMAKE_INSTALL_PREFIX=/opt/tde2e
+          cmake --build build
+          cmake --install build
+
       - name: AyuGram configure.
         env:
           CFLAGS: -Wno-error
           CXXFLAGS: -Wno-error
         run: |
           # Ubuntu's protobuf 3.21 ships no CMake config, only FindProtobuf
+          sed -i 's/-Werror//' Telegram/ThirdParty/dispatch/cmake/modules/DispatchCompilerWarnings.cmake
           sed -i 's/find_package(protobuf REQUIRED CONFIG)/find_package(Protobuf REQUIRED)/' cmake/external/cld3/CMakeLists.txt
           cmake -S . -B build -G Ninja \
             -DCMAKE_BUILD_TYPE=Release \
-            -DCMAKE_PREFIX_PATH=/opt/tg_owt \
+            -DCMAKE_PREFIX_PATH='/opt/tg_owt;/opt/tde2e' \
             -DQT_VERSION_MAJOR=6 \
             -DTDESKTOP_API_ID=2040 \
             -DTDESKTOP_API_HASH=b18441a1ff607e10a989891a5462e627 \
