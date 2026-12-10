@@ -50,7 +50,7 @@ jobs:
 
       - name: tg_owt cache.
         id: owt-cache
-        uses: actions/cache@v5
+        uses: actions/cache/restore@v5
         with:
           path: /opt/tg_owt
           key: tg_owt-ubuntu2610-5c5c71258777d0196dbb3a09cc37d2f56ead28ab
@@ -77,9 +77,16 @@ jobs:
           cmake --build build
           cmake --install build
 
+      - name: Save tg_owt cache.
+        if: steps.owt-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v5
+        with:
+          path: /opt/tg_owt
+          key: tg_owt-ubuntu2610-5c5c71258777d0196dbb3a09cc37d2f56ead28ab
+
       - name: tde2e cache.
         id: tde2e-cache
-        uses: actions/cache@v5
+        uses: actions/cache/restore@v5
         with:
           path: /opt/tde2e
           key: tde2e-ubuntu2610-51743dfd01dff6179e2d8f7095729caa4e2222e9
@@ -95,6 +102,13 @@ jobs:
           cmake -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DTD_E2E_ONLY=ON -DCMAKE_INSTALL_PREFIX=/opt/tde2e
           cmake --build build
           cmake --install build
+
+      - name: Save tde2e cache.
+        if: steps.tde2e-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v5
+        with:
+          path: /opt/tde2e
+          key: tde2e-ubuntu2610-51743dfd01dff6179e2d8f7095729caa4e2222e9
 
       - name: AyuGram configure.
         env:
