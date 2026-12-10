@@ -79,6 +79,8 @@ jobs:
 
       - name: AyuGram configure.
         run: |
+          # Ubuntu's protobuf 3.21 ships no CMake config, only FindProtobuf
+          sed -i 's/find_package(protobuf REQUIRED CONFIG)/find_package(Protobuf REQUIRED)/' cmake/external/cld3/CMakeLists.txt
           cmake -S . -B build -G Ninja \
             -DCMAKE_BUILD_TYPE=Release \
             -DCMAKE_PREFIX_PATH=/opt/tg_owt \
