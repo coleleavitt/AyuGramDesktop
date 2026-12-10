@@ -89,7 +89,15 @@ std::optional<CachedTranslation> LoadCachedTranslation(
 		peer.value,
 		int(msg.bare),
 		toLang.toStdString());
-	if (!row || row->sourceHash != sourceHash.toStdString() || row->text.empty()) {
+	if (!row || row->text.empty()) {
+		return std::nullopt;
+	}
+	// sourceHash is "<text hash>:<selected provider>". Hand-seeded rows end in
+	// ":manual" and are used whatever provider is selected, as long as the
+	// message text is unchanged.
+	const auto stored = QString::fromStdString(row->sourceHash);
+	const auto textHash = sourceHash.section(u':', 0, 0);
+	if (stored != sourceHash && stored != textHash + u":manual"_q) {
 		return std::nullopt;
 	}
 	auto text = QString::fromStdString(row->text);
@@ -150,6 +158,8 @@ QString ProviderDisplayName(const QString &provider) {
 		return u"Reverso"_q;
 	} else if (provider == u"telegram"_q) {
 		return u"Telegram"_q;
+	} else if (provider == u"claude"_q) {
+		return u"Claude"_q;
 	}
 	return provider;
 }
