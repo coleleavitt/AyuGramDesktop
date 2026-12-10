@@ -333,7 +333,11 @@ AyuGramSettings::AyuGramSettings() {
 	gifConfirmation = false;
 	voiceConfirmation = false;
 
-	translationProvider = "reverso";
+	translationProvider = "yandex";
+	llmTranslatorUrl = "http://127.0.0.1:8090/v1/messages";
+	llmTranslatorKey = "";
+	llmTranslatorModel = "claude-haiku-5-5";
+	llmTranslatorContext = 20;
 
 	customSystemVersion = "";
 	customAppVersion = "";

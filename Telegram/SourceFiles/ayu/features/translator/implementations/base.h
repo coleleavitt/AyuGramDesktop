@@ -48,6 +48,7 @@ struct ParsedData
 	std::vector<TextWithEntities> texts;
 	QString fromLang;
 	QString toLang;
+	std::vector<FullMsgId> ids; // same order as texts; empty or zero when unknown
 };
 
 struct StartTranslationArgs

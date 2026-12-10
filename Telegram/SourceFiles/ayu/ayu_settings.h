@@ -147,6 +147,12 @@ public:
 	bool voiceConfirmation;
 
 	QString translationProvider;
+	// Anthropic Messages endpoint for the "claude" provider; the key is sent as
+	// x-api-key when set (a local router can do without).
+	QString llmTranslatorUrl;
+	QString llmTranslatorKey;
+	QString llmTranslatorModel;
+	int llmTranslatorContext;
 
 	QString customSystemVersion;
 	QString customAppVersion;
@@ -373,6 +379,10 @@ inline void to_json(nlohmann::json &nlohmann_json_j, const AyuGramSettings &nloh
 	NLOHMANN_JSON_TO(gifConfirmation)
 	NLOHMANN_JSON_TO(voiceConfirmation)
 	NLOHMANN_JSON_TO(translationProvider)
+	NLOHMANN_JSON_TO(llmTranslatorUrl)
+	NLOHMANN_JSON_TO(llmTranslatorKey)
+	NLOHMANN_JSON_TO(llmTranslatorModel)
+	NLOHMANN_JSON_TO(llmTranslatorContext)
 	NLOHMANN_JSON_TO(customSystemVersion)
 	NLOHMANN_JSON_TO(customAppVersion)
 	NLOHMANN_JSON_TO(customSystemLangCode)
@@ -471,6 +481,10 @@ inline void from_json(const nlohmann::json &nlohmann_json_j, AyuGramSettings &nl
 	NLOHMANN_JSON_FROM_WITH_DEFAULT(gifConfirmation)
 	NLOHMANN_JSON_FROM_WITH_DEFAULT(voiceConfirmation)
 	NLOHMANN_JSON_FROM_WITH_DEFAULT(translationProvider)
+	NLOHMANN_JSON_FROM_WITH_DEFAULT(llmTranslatorUrl)
+	NLOHMANN_JSON_FROM_WITH_DEFAULT(llmTranslatorKey)
+	NLOHMANN_JSON_FROM_WITH_DEFAULT(llmTranslatorModel)
+	NLOHMANN_JSON_FROM_WITH_DEFAULT(llmTranslatorContext)
 	NLOHMANN_JSON_FROM_WITH_DEFAULT(customSystemVersion)
 	NLOHMANN_JSON_FROM_WITH_DEFAULT(customAppVersion)
 	NLOHMANN_JSON_FROM_WITH_DEFAULT(customSystemLangCode)

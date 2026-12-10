@@ -21,6 +21,7 @@
 #include "history/history_item.h"
 #include "implementations/deepl.h"
 #include "implementations/google.h"
+#include "implementations/llm.h"
 #include "implementations/reverso.h"
 #include "implementations/telegram.h"
 #include "implementations/yandex.h"
@@ -49,7 +50,9 @@ static std::vector<QString> getProviderChain(const QString &primary) {
 }
 
 static CallbackCancel startWithProvider(const QString &provider, const StartTranslationArgs &args) {
-	if (provider == "reverso") {
+	if (provider == "claude") {
+		return LlmTranslator::instance().startTranslation(args);
+	} else if (provider == "reverso") {
 		return ReversoTranslator::instance().startTranslation(args);
 	} else if (provider == "telegram") {
 		return TelegramTranslator::instance().startTranslation(args);
@@ -513,12 +516,16 @@ CallbackCancel TranslateManager::translateBatch(
 		}
 		const auto provider = state->chain[providerIndex];
 		auto texts = std::vector<TextWithEntities>();
+		auto ids = std::vector<FullMsgId>();
 		auto mtpTexts = QVector<MTPTextWithEntities>();
 		texts.reserve(indices.size());
+		ids.reserve(indices.size());
 		mtpTexts.reserve(indices.size());
 		for (const auto index : indices) {
-			const auto &text = state->items[index].text;
+			const auto &item = state->items[index];
+			const auto &text = item.text;
 			texts.push_back(text);
+			ids.push_back((item.peer && item.msg) ? FullMsgId(item.peer, item.msg) : FullMsgId());
 			mtpTexts.push_back(MTP_textWithEntities(
 				MTP_string(text.text),
 				Api::EntitiesToMTP(state->session, text.entities, Api::ConvertOption::SkipLocal)));
@@ -538,6 +545,7 @@ CallbackCancel TranslateManager::translateBatch(
 				.texts = std::move(texts),
 				.fromLang = QStringLiteral("auto"),
 				.toLang = state->toLang,
+				.ids = std::move(ids),
 			},
 			.onSuccess = [=](const std::vector<TextWithEntities> &translated) {
 				if (state->finished || *answered) {

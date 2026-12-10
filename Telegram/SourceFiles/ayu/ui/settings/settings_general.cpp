@@ -40,6 +40,7 @@ void SetupTranslator(not_null<Ui::VerticalLayout*> container,
 	// Ordered by measured quality. "telegram" used to be shown as Reverso
 	// (and translated with Reverso), while chat translation used Telegram.
 	const auto options = std::vector{
+		QString("Claude (LLM, uses chat context)"),
 		QString("Yandex"),
 		QString("Google"),
 		QString("DeepL"),
@@ -48,6 +49,7 @@ void SetupTranslator(not_null<Ui::VerticalLayout*> container,
 	};
 
 	const auto providers = std::vector{
+		QStringLiteral("claude"),
 		QStringLiteral("yandex"),
 		QStringLiteral("google"),
 		QStringLiteral("deepl"),

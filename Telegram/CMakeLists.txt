@@ -231,6 +231,8 @@ set(ayugram_files
         ayu/features/translator/implementations/deepl.h
         ayu/features/translator/implementations/google.cpp
         ayu/features/translator/implementations/google.h
+        ayu/features/translator/implementations/llm.cpp
+        ayu/features/translator/implementations/llm.h
         ayu/features/translator/implementations/reverso.cpp
         ayu/features/translator/implementations/reverso.h
         ayu/features/translator/implementations/yandex.cpp
