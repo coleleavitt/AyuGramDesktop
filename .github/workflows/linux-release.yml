@@ -64,6 +64,12 @@ jobs:
           git fetch --depth=1 origin 5c5c71258777d0196dbb3a09cc37d2f56ead28ab
           git reset --hard FETCH_HEAD
           git submodule update --init --recursive --depth=1
+          # OpenSSL 4 made ASN1_TIME opaque
+          sed -i \
+            -e 's/expire_time->type/ASN1_STRING_type(expire_time)/g' \
+            -e 's/expire_time->data/ASN1_STRING_get0_data(expire_time)/g' \
+            -e 's/expire_time->length/ASN1_STRING_length(expire_time)/g' \
+            src/rtc_base/openssl_certificate.cc
           cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DTG_OWT_DLOPEN_PIPEWIRE=ON -DCMAKE_INSTALL_PREFIX=/opt/tg_owt
           cmake --build build
           cmake --install build
