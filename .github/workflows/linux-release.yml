@@ -2,6 +2,8 @@ name: Linux release build
 
 on:
   workflow_dispatch:
+  push:
+    branches: [ci-build]
 
 jobs:
   linux:
