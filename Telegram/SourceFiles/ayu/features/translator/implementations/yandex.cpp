@@ -6,6 +6,10 @@
 // Copyright @Radolyn, 2025
 #include "yandex.h"
 
+#include <QtCore/QJsonArray>
+#include <QtCore/QJsonDocument>
+#include <QtCore/QJsonObject>
+
 #include <memory>
 #include <QtCore/QPointer>
 #include <QtCore/QTimer>
@@ -87,10 +91,8 @@ QPointer<QNetworkReply> YandexTranslator::startSingleTranslation(
 	req.setHeader(QNetworkRequest::ContentTypeHeader,
 				  QStringLiteral("application/x-www-form-urlencoded"));
 
-	QUrlQuery postData;
-	postData.addQueryItem(QStringLiteral("lang"), to);
-	postData.addQueryItem(QStringLiteral("text"), shouldWrapInHtml() ? Html::entitiesToHtml(text) : text.text);
-	const auto postDataEncoded = postData.toString(QUrl::FullyEncoded).toUtf8();
+	const auto postDataEncoded = QByteArray("lang=") + QUrl::toPercentEncoding(to)
+		+ "&text=" + QUrl::toPercentEncoding(shouldWrapInHtml() ? Html::entitiesToHtml(text) : text.text);
 
 	QPointer<QNetworkReply> reply = _nam.post(req, postDataEncoded);
 
@@ -139,6 +141,74 @@ QPointer<QNetworkReply> YandexTranslator::startSingleTranslation(
 					 });
 
 	return reply;
+}
+
+
+CallbackCancel YandexTranslator::startTranslation(
+	const StartTranslationArgs &args
+) {
+	const auto &texts = args.parsedData.texts;
+	const auto onSuccess = args.onSuccess;
+	const auto onFail = args.onFail;
+	const auto to = args.parsedData.toLang.trimmed();
+	if (texts.empty() || to.isEmpty()) {
+		if (onFail) onFail(false);
+		return [] {};
+	}
+
+	QUrl url(QStringLiteral("https://translate.yandex.net/api/v1/tr.json/translate"));
+	QUrlQuery query;
+	query.addQueryItem(QStringLiteral("srv"), QStringLiteral("android"));
+	query.addQueryItem(QStringLiteral("id"), _uuid + QStringLiteral("-0-0"));
+	url.setQuery(query);
+
+	QNetworkRequest req(url);
+	req.setHeader(QNetworkRequest::UserAgentHeader,
+				  QStringLiteral("ru.yandex.translate/21.15.4.21402814 (Xiaomi Redmi K20 Pro; Android 11)"));
+	req.setHeader(QNetworkRequest::ContentTypeHeader,
+				  QStringLiteral("application/x-www-form-urlencoded"));
+	req.setTransferTimeout(20000);
+
+	// Encoded by hand: QUrlQuery leaves '+' as is, which the server reads as a
+	// space in a form body.
+	auto body = QByteArray("lang=") + QUrl::toPercentEncoding(to);
+	for (const auto &text : texts) {
+		body += "&text=";
+		body += QUrl::toPercentEncoding(shouldWrapInHtml() ? Html::entitiesToHtml(text) : text.text);
+	}
+
+	const auto expected = int(texts.size());
+	QPointer<QNetworkReply> reply = _nam.post(req, body);
+	QObject::connect(reply, &QNetworkReply::finished, reply, [reply, onSuccess, onFail, expected] {
+		if (!reply) return;
+		reply->deleteLater();
+		const auto status = reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
+		if (reply->error() != QNetworkReply::NoError) {
+			if (onFail) onFail(status == 429 || status == 0 || status >= 500);
+			return;
+		}
+		const auto doc = QJsonDocument::fromJson(reply->readAll());
+		const auto list = doc.object().value(QStringLiteral("text")).toArray();
+		if (list.size() != expected) {
+			if (onFail) onFail(false);
+			return;
+		}
+		auto result = std::vector<TextWithEntities>();
+		result.reserve(expected);
+		for (const auto &value : list) {
+			const auto text = value.toString();
+			result.push_back(shouldWrapInHtml()
+				? Html::htmlToEntities(text)
+				: TextWithEntities{ text });
+		}
+		if (onSuccess) onSuccess(result);
+	});
+
+	return [reply] {
+		if (reply && reply->isRunning()) {
+			reply->abort();
+		}
+	};
 }
 
 }

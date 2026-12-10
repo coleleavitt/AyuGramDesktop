@@ -28,6 +28,12 @@ public:
 		const MultiThreadArgs &args
 	) override;
 
+	// The API takes several "text" fields and answers with a list, so a whole
+	// batch is one request instead of one request per message.
+	[[nodiscard]] CallbackCancel startTranslation(
+		const StartTranslationArgs &args
+	) override;
+
 private:
 	explicit YandexTranslator(QObject *parent = nullptr);
 

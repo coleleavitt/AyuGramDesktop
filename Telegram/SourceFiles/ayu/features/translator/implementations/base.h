@@ -105,7 +105,8 @@ public:
 
 	~MultiThreadTranslator() override = default;
 
-	[[nodiscard]] virtual int getConcurrencyLimit() const { return 1; }
+	// One message at a time made a 20-message batch take ~10 seconds.
+	[[nodiscard]] virtual int getConcurrencyLimit() const { return 4; }
 	[[nodiscard]] virtual int getMaxRetries() const { return 3; }
 	[[nodiscard]] virtual int getBaseWaitTimeMs() const { return 1000; }
 

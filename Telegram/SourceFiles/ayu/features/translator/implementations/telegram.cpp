@@ -32,7 +32,7 @@ CallbackCancel TelegramTranslator::startTranslation(
 		args.requestData.idList,
 		args.requestData.text,
 		args.requestData.toLang
-	)).done([=](const MTPmessages_TranslatedText &result)
+	)).handleFloodErrors().done([=](const MTPmessages_TranslatedText &result)
 	{
 		const auto &data = result.data();
 		const auto &list = data.vresult().v;
