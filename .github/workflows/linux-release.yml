@@ -33,7 +33,7 @@ jobs:
             libglib2.0-dev libglib2.0-dev-bin libgirepository-2.0-dev \
             libssl-dev libminizip-dev libhunspell-dev liblz4-dev libxxhash-dev \
             libopenal-dev librnnoise-dev libfido2-dev libqrcodegencpp-dev libboost-dev libboost-regex-dev libhwloc-dev \
-            libavcodec-dev libavformat-dev libavutil-dev libswscale-dev libswresample-dev \
+            libavcodec-dev libavformat-dev libavutil-dev libswscale-dev libswresample-dev libavfilter-dev \
             libjpeg-dev libpango1.0-dev libkf6coreaddons-dev libprotobuf-dev protobuf-compiler \
             libvpx-dev libopus-dev libpipewire-0.3-dev libdrm-dev libgbm-dev libdbus-1-dev \
             libwayland-dev libxkbcommon-dev libegl-dev libgl-dev libx11-dev libx11-xcb-dev \
@@ -78,6 +78,9 @@ jobs:
           cmake --install build
 
       - name: AyuGram configure.
+        env:
+          CFLAGS: -Wno-error
+          CXXFLAGS: -Wno-error
         run: |
           # Ubuntu's protobuf 3.21 ships no CMake config, only FindProtobuf
           sed -i 's/find_package(protobuf REQUIRED CONFIG)/find_package(Protobuf REQUIRED)/' cmake/external/cld3/CMakeLists.txt
