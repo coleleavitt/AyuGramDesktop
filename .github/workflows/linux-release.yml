@@ -31,7 +31,7 @@ jobs:
             qt6-base-dev qt6-base-private-dev qt6-svg-dev qt6-wayland-dev qt6-declarative-dev \
             qt6-shadertools-dev qt6-tools-dev \
             libglib2.0-dev libglib2.0-dev-bin libgirepository-2.0-dev \
-            libabsl-dev libssl-dev libminizip-dev libhunspell-dev liblz4-dev libxxhash-dev \
+            libssl-dev libminizip-dev libhunspell-dev liblz4-dev libxxhash-dev \
             libopenal-dev librnnoise-dev libfido2-dev libqrcodegencpp-dev libboost-dev libhwloc-dev \
             libavcodec-dev libavformat-dev libavutil-dev libswscale-dev libswresample-dev \
             libjpeg-dev libpango1.0-dev libkf6coreaddons-dev libprotobuf-dev protobuf-compiler \
