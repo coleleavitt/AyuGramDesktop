@@ -1,4 +1,4 @@
-name: Linux release build
+name: Linux release build (Ubuntu apt)
 
 on:
   workflow_dispatch:
@@ -7,76 +7,90 @@ on:
 
 jobs:
   linux:
-    name: Rocky Linux 8 (Release)
+    name: Ubuntu 26.10 (apt)
     runs-on: ubuntu-latest
+    container:
+      image: ubuntu:26.10
     env:
-      IMAGE_TAG: tdesktop:centos_env
+      DEBIAN_FRONTEND: noninteractive
 
     steps:
+      - name: Base tools.
+        run: |
+          apt-get update
+          apt-get install -y --no-install-recommends ca-certificates git curl build-essential cmake ninja-build pkg-config python3 clang lld
+
       - name: Clone.
         uses: actions/checkout@v6
         with:
           submodules: recursive
 
-      - name: Generate Dockerfile.
+      - name: Dependencies (apt).
         run: |
-          curl -sSL https://install.python-poetry.org | python3 -
-          cd Telegram/build/docker/centos_env
-          poetry install
-          DOCKERFILE=$(DEBUG= LTO= poetry run gen_dockerfile)
-          echo "$DOCKERFILE" > Dockerfile
-          rm -rf __pycache__
+          apt-get install -y --no-install-recommends \
+            qt6-base-dev qt6-base-private-dev qt6-svg-dev qt6-wayland-dev qt6-declarative-dev \
+            qt6-shadertools-dev qt6-tools-dev \
+            libglib2.0-dev libglib2.0-dev-bin libgirepository-2.0-dev \
+            libabsl-dev libssl-dev libminizip-dev libhunspell-dev liblz4-dev libxxhash-dev \
+            libopenal-dev librnnoise-dev libfido2-dev libqrcodegencpp-dev libboost-dev libhwloc-dev \
+            libavcodec-dev libavformat-dev libavutil-dev libswscale-dev libswresample-dev \
+            libjpeg-dev libpango1.0-dev libkf6coreaddons-dev libprotobuf-dev protobuf-compiler \
+            libvpx-dev libopus-dev libpipewire-0.3-dev libdrm-dev libgbm-dev libdbus-1-dev \
+            libwayland-dev libxkbcommon-dev libegl-dev libgl-dev libx11-dev libx11-xcb-dev \
+            libxcb1-dev libxcb-keysyms1-dev libxcomposite-dev libxdamage-dev libxext-dev \
+            libxfixes-dev libxrandr-dev libxrender-dev libxtst-dev libxi-dev libasound2-dev \
+            libpulse-dev libcld3-dev
 
-      - name: Free up some disk space.
-        uses: jlumbroso/free-disk-space@54081f138730dfa15788a46383842cd2f914a1be
-        with:
-          tool-cache: true
+      - name: ada.
+        run: |
+          git clone -b v3.2.4 --depth=1 https://github.com/ada-url/ada.git
+          cmake -S ada -B ada/build -G Ninja -DADA_TESTING=OFF -DADA_TOOLS=OFF -DADA_INCLUDE_URL_PATTERN=OFF
+          cmake --build ada/build
+          cmake --install ada/build
 
-      - name: Set up Docker Buildx.
-        uses: docker/setup-buildx-action@v4
-
-      - name: Libraries cache.
+      - name: tg_owt cache.
+        id: owt-cache
         uses: actions/cache@v5
         with:
-          path: ${{ runner.temp }}/.buildx-cache
-          key: ${{ runner.OS }}-libs-${{ hashFiles('Telegram/build/docker/centos_env/**') }}
-          restore-keys: ${{ runner.OS }}-libs-
+          path: /opt/tg_owt
+          key: tg_owt-ubuntu2610-5c5c71258777d0196dbb3a09cc37d2f56ead28ab
 
-      - name: Libraries.
-        uses: docker/build-push-action@v7
-        with:
-          context: Telegram/build/docker/centos_env
-          load: true
-          tags: ${{ env.IMAGE_TAG }}
-          cache-from: type=local,src=${{ runner.temp }}/.buildx-cache
-          cache-to: type=local,dest=${{ runner.temp }}/.buildx-cache-new,mode=max
-
-      - name: Move cache.
+      - name: tg_owt.
+        if: steps.owt-cache.outputs.cache-hit != 'true'
         run: |
-          rm -rf ${{ runner.temp }}/.buildx-cache
-          mv ${{ runner.temp }}/.buildx-cache-new ${{ runner.temp }}/.buildx-cache
+          git init /tmp/tg_owt
+          cd /tmp/tg_owt
+          git remote add origin https://github.com/desktop-app/tg_owt.git
+          git fetch --depth=1 origin 5c5c71258777d0196dbb3a09cc37d2f56ead28ab
+          git reset --hard FETCH_HEAD
+          git submodule update --init --recursive --depth=1
+          cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DTG_OWT_DLOPEN_PIPEWIRE=ON -DCMAKE_INSTALL_PREFIX=/opt/tg_owt
+          cmake --build build
+          cmake --install build
+
+      - name: AyuGram configure.
+        run: |
+          cmake -S . -B build -G Ninja \
+            -DCMAKE_BUILD_TYPE=Release \
+            -DCMAKE_PREFIX_PATH=/opt/tg_owt \
+            -DQT_VERSION_MAJOR=6 \
+            -DTDESKTOP_API_ID=2040 \
+            -DTDESKTOP_API_HASH=b18441a1ff607e10a989891a5462e627 \
+            -DDESKTOP_APP_DISABLE_AUTOUPDATE=ON \
+            -DDESKTOP_APP_DISABLE_CRASH_REPORTS=ON
 
       - name: AyuGram build.
-        run: |
-          docker run --rm \
-          -u $(id -u) \
-          -v $PWD:/usr/src/tdesktop \
-          -e CONFIG=Release \
-          $IMAGE_TAG \
-          /usr/src/tdesktop/Telegram/build/docker/centos_env/build.sh \
-          -D CMAKE_CONFIGURATION_TYPES=Release \
-          -D TDESKTOP_API_ID=2040 \
-          -D TDESKTOP_API_HASH=b18441a1ff607e10a989891a5462e627 \
-          -D DESKTOP_APP_DISABLE_AUTOUPDATE=ON \
-          -D DESKTOP_APP_DISABLE_CRASH_REPORTS=ON
+        run: cmake --build build
 
       - name: Check.
         run: |
-          test -f out/Release/Telegram
-          ls -l out/Release/Telegram
+          f=$(find build -maxdepth 2 -type f \( -name AyuGram -o -name Telegram \) -perm -u+x | head -1)
+          test -n "$f"
+          ls -l "$f"
+          echo "BIN=$f" >> "$GITHUB_ENV"
 
       - uses: actions/upload-artifact@v7
         name: Upload artifact.
         with:
-          name: AyuGram-linux-x86_64
-          path: out/Release/Telegram
+          name: AyuGram-ubuntu26.10-x86_64
+          path: ${{ env.BIN }}
