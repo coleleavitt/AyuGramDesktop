@@ -70,6 +70,9 @@ jobs:
             -e 's/expire_time->data/ASN1_STRING_get0_data(expire_time)/g' \
             -e 's/expire_time->length/ASN1_STRING_length(expire_time)/g' \
             src/rtc_base/openssl_certificate.cc
+          # newer PipeWire no longer pulls iter.h in through parser.h
+          sed -i 's|#include <spa/pod/parser.h>|#include <spa/pod/iter.h>\n#include <spa/pod/parser.h>|' \
+            src/modules/video_capture/linux/pipewire_session.cc
           cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DTG_OWT_DLOPEN_PIPEWIRE=ON -DCMAKE_INSTALL_PREFIX=/opt/tg_owt
           cmake --build build
           cmake --install build
