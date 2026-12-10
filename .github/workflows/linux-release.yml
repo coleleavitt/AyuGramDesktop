@@ -39,7 +39,7 @@ jobs:
             libwayland-dev libxkbcommon-dev libegl-dev libgl-dev libx11-dev libx11-xcb-dev \
             libxcb1-dev libxcb-keysyms1-dev libxcomposite-dev libxdamage-dev libxext-dev \
             libxfixes-dev libxrandr-dev libxrender-dev libxtst-dev libxi-dev libasound2-dev \
-            libpulse-dev zlib1g-dev gperf libopenh264-dev libsrtp2-dev
+            libpulse-dev zlib1g-dev gperf libxcb-record0-dev libxcb-screensaver0-dev libxcb-xtest0-dev librlottie-dev libglibmm-2.68-dev libgtk-3-dev libfmt-dev libjxl-dev libavif-dev libwebp-dev libdbus-glib-1-dev libsecret-1-dev libmsgsl-dev libopenh264-dev libsrtp2-dev
 
       - name: ada.
         run: |
