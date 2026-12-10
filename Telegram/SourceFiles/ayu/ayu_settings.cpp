@@ -333,7 +333,7 @@ AyuGramSettings::AyuGramSettings() {
 	gifConfirmation = false;
 	voiceConfirmation = false;
 
-	translationProvider = "telegram"; // telegram, google, yandex
+	translationProvider = "reverso";
 
 	customSystemVersion = "";
 	customAppVersion = "";

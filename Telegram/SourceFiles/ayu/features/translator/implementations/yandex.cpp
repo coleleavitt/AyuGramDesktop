@@ -129,9 +129,13 @@ QPointer<QNetworkReply> YandexTranslator::startSingleTranslation(
 							 if (onFail) onFail(false);
 							 return;
 						 }
+						 if (translatedText.trimmed().isEmpty()) {
+							 if (onFail) onFail(false);
+							 return;
+						 }
 						 if (onSuccess) onSuccess(shouldWrapInHtml()
-													  ? Html::htmlToEntities(translatedText)
-													  : TextWithEntities{translatedText});
+							 ? Html::htmlToEntities(translatedText)
+							 : TextWithEntities{translatedText});
 					 });
 
 	return reply;

@@ -14,11 +14,13 @@
 
 #include "api/api_text_entities.h"
 #include "ayu/ayu_settings.h"
+#include "ayu/features/translator/translation_result_validation.h"
 #include "data/data_peer.h"
 #include "data/data_session.h"
 #include "history/history_item.h"
 #include "implementations/deepl.h"
 #include "implementations/google.h"
+#include "implementations/reverso.h"
 #include "implementations/telegram.h"
 #include "implementations/yandex.h"
 #include "main/main_session.h"
@@ -27,9 +29,18 @@ namespace Ayu::Translator {
 
 static std::vector<QString> getProviderChain(const QString &primary) {
 	std::vector<QString> chain;
-	chain.push_back(primary);
-	for (const auto &p : { QString("google"), QString("deepl"), QString("yandex"), QString("telegram") }) {
-		if (p != primary) {
+	const auto selected = (primary.isEmpty() || primary == QStringLiteral("telegram"))
+		? QStringLiteral("reverso")
+		: primary;
+	chain.push_back(selected);
+	for (const auto &p : {
+		QStringLiteral("reverso"),
+		QStringLiteral("google"),
+		QStringLiteral("deepl"),
+		QStringLiteral("yandex"),
+		QStringLiteral("telegram")
+	}) {
+		if (p != selected) {
 			chain.push_back(p);
 		}
 	}
@@ -37,15 +48,18 @@ static std::vector<QString> getProviderChain(const QString &primary) {
 }
 
 static CallbackCancel startWithProvider(const QString &provider, const StartTranslationArgs &args) {
-	if (provider == "telegram") {
+	if (provider == "reverso") {
+		return ReversoTranslator::instance().startTranslation(args);
+	} else if (provider == "telegram") {
 		return TelegramTranslator::instance().startTranslation(args);
 	} else if (provider == "yandex") {
 		return YandexTranslator::instance().startTranslation(args);
 	} else if (provider == "deepl") {
 		return DeepLTranslator::instance().startTranslation(args);
-	} else {
+	} else if (provider == "google") {
 		return GoogleTranslator::instance().startTranslation(args);
 	}
+	return ReversoTranslator::instance().startTranslation(args);
 }
 
 TranslateManager::Builder::Builder(
@@ -192,11 +206,49 @@ mtpRequestId TranslateManager::performTranslation(Builder &req) {
 		return id;
 	}
 
+	using Flag = MTPmessages_TranslateText::Flag;
+	auto uncachedRequestData = PassedData{
+		.flags = req.flags(),
+		.peer = req.peer(),
+		.idList = MTPVector<MTPint>(),
+		.text = MTPVector<MTPTextWithEntities>(),
+		.toLang = req.toLang(),
+	};
+	if (!req.texts().v.isEmpty()) {
+		auto requestTexts = QVector<MTPTextWithEntities>();
+		requestTexts.reserve(uncachedIndices.size());
+		for (const auto index : uncachedIndices) {
+			requestTexts.push_back(req.texts().v[index]);
+		}
+		uncachedRequestData.flags = MTP_flags(Flag::f_text);
+		uncachedRequestData.peer = MTP_inputPeerEmpty();
+		uncachedRequestData.text = MTP_vector<MTPTextWithEntities>(requestTexts);
+	} else if (!req.ids().v.isEmpty()) {
+		auto requestIds = QVector<MTPint>();
+		requestIds.reserve(uncachedIndices.size());
+		for (const auto index : uncachedIndices) {
+			requestIds.push_back(req.ids().v[index]);
+		}
+		uncachedRequestData.flags = MTP_flags(Flag::f_peer | Flag::f_id);
+		uncachedRequestData.peer = req.peer();
+		uncachedRequestData.idList = MTP_vector<MTPint>(requestIds);
+	}
+
+	auto onFailPtr = std::make_shared<CallbackFail>();
 	CallbackSuccess onSuccess = [this, id, resultTexts = std::move(resultTexts), cacheKeys = std::move(cacheKeys),
 			uncachedIndices = std::move(uncachedIndices), texts = std::move(texts),
-			fromLang, toLang, session = req.session()](const std::vector<TextWithEntities> &translated) mutable
+			fromLang, toLang, session = req.session(), onFailPtr](const std::vector<TextWithEntities> &translated) mutable
 	{
-		for (size_t i = 0; i < translated.size() && i < uncachedIndices.size(); ++i) {
+		if (!IsCompleteTranslationResult(translated, static_cast<int>(uncachedIndices.size()))) {
+			if (*onFailPtr) {
+				(*onFailPtr)(false);
+			} else {
+				triggerFail(id);
+			}
+			return;
+		}
+
+		for (size_t i = 0; i < translated.size(); ++i) {
 			const auto index = uncachedIndices[i];
 			resultTexts[index] = translated[i];
 
@@ -237,13 +289,7 @@ mtpRequestId TranslateManager::performTranslation(Builder &req) {
 
 	auto shared = std::make_shared<FallbackState>(FallbackState{
 		.session = req.session(),
-		.requestData = {
-			.flags = req.flags(),
-			.peer = req.peer(),
-			.idList = req.ids(),
-			.text = req.texts(),
-			.toLang = req.toLang(),
-		},
+		.requestData = std::move(uncachedRequestData),
 		.parsedData = {
 			.texts = uncachedTexts,
 			.fromLang = fromLang,
@@ -252,7 +298,6 @@ mtpRequestId TranslateManager::performTranslation(Builder &req) {
 		.onSuccess = std::move(onSuccess),
 	});
 
-	auto onFailPtr = std::make_shared<CallbackFail>();
 	*onFailPtr = [this, id, providerChain, shared, onFailPtr](bool /*retryable*/)
 	{
 		const auto it = _pending.find(id);
@@ -293,11 +338,11 @@ mtpRequestId TranslateManager::performTranslation(Builder &req) {
 bool TranslateManager::cancel(mtpRequestId requestId) {
 	const auto it = _pending.find(requestId);
 	if (it == _pending.end()) return false;
-	if (it->second.cancel) {
-		it->second.cancel();
+	auto cancel = std::move(it->second.cancel);
+	_pending.erase(it);
+	if (cancel) {
+		cancel();
 	}
-	// already erased by `triggerFail`
-	// _pending.erase(it);
 	return true;
 }
 

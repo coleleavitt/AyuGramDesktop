@@ -42,3 +42,24 @@ set_target_properties(test_text PROPERTIES RUNTIME_OUTPUT_DIRECTORY ${CMAKE_BINA
 add_dependencies(Telegram test_text)
 
 target_prepare_qrc(test_text)
+
+add_executable(test_translator_logic)
+init_target(test_translator_logic "(tests)")
+
+target_include_directories(test_translator_logic PRIVATE ${src_loc})
+
+nice_target_sources(test_translator_logic ${src_loc}
+PRIVATE
+    ayu/features/translator/translation_result_validation.cpp
+    ayu/features/translator/translation_result_validation.h
+    tests/test_translator_logic.cpp
+)
+
+target_link_libraries(test_translator_logic
+PRIVATE
+    desktop-app::lib_base
+    desktop-app::lib_ui
+    desktop-app::external_qt
+)
+
+set_target_properties(test_translator_logic PROPERTIES RUNTIME_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR})

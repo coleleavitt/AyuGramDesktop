@@ -36,6 +36,7 @@ constexpr auto kEnoughForTranslation = 6;
 constexpr auto kMaxCheckInBunch = 100;
 constexpr auto kRequestLengthLimit = 24 * 1024;
 constexpr auto kRequestCountLimit = 20;
+constexpr auto kRequestRetryLimit = 1;
 
 } // namespace
 
@@ -225,6 +226,7 @@ void TranslateTracker::cancelSentRequest() {
 				item->translationShowRequiresRequest({});
 			}
 		}
+		_requestedRetries.clear();
 		++_requestToken;
 		_requestInProcess = false;
 	}
@@ -241,6 +243,8 @@ void TranslateTracker::requestSome() {
 	}
 	_requested.clear();
 	_requested.reserve(_itemsToRequest.size());
+	_requestedRetries.clear();
+	_requestedRetries.reserve(_itemsToRequest.size());
 	const auto session = &_history->session();
 	const auto peerId = _itemsToRequest.back().first.peer;
 	auto length = 0;
@@ -250,6 +254,7 @@ void TranslateTracker::requestSome() {
 		}
 		length += i->second.length;
 		_requested.push_back(i->first);
+		_requestedRetries.push_back(i->second.retries);
 		i = _itemsToRequest.erase(i);
 		if (_requested.size() >= kRequestCountLimit || length >= kRequestLengthLimit) {
 			break;
@@ -263,14 +268,19 @@ void TranslateTracker::requestSome() {
 	requests.reserve(_requested.size());
 	auto ids = std::vector<FullMsgId>();
 	ids.reserve(_requested.size());
-	for (const auto &id : _requested) {
+	auto retries = std::vector<int>();
+	retries.reserve(_requestedRetries.size());
+	for (auto i = 0; i != _requested.size(); ++i) {
+		const auto &id = _requested[i];
 		if (const auto item = owner->message(id)) {
 			requests.push_back(Ui::PrepareTranslateProviderRequest(
 				_provider.get(), session->data().peer(id.peer), id.msg, item->originalText()));
 			ids.push_back(id);
+			retries.push_back(_requestedRetries[i]);
 		}
 	}
 	_requested = std::move(ids);
+	_requestedRetries = std::move(retries);
 	if (_requested.empty()) {
 		requestSome();
 		return;
@@ -290,7 +300,26 @@ void TranslateTracker::requestSome() {
 			}
 			const auto &id = _requested[index];
 			if (const auto item = owner->message(id)) {
-				item->translationDone(to, result.text.value_or(TextWithEntities()));
+				if (result.text && !result.text->empty()) {
+					item->translationDone(to, std::move(*result.text));
+					return;
+				}
+				const auto retries = (index < _requestedRetries.size())
+					? _requestedRetries[index]
+					: 0;
+				item->translationShowRequiresRequest({});
+				if (retries < kRequestRetryLimit
+					&& _history->translatedTo() == to
+					&& item->translationShowRequiresRequest(to)) {
+					_itemsToRequest.emplace(
+						id,
+						ItemToRequest{
+							.length = int(item->originalText().text.size()),
+							.retries = retries + 1,
+						});
+				} else {
+					item->translationDone(to, {});
+				}
 			}
 		},
 		[=]
@@ -300,6 +329,7 @@ void TranslateTracker::requestSome() {
 			}
 			_requestInProcess = false;
 			_requested.clear();
+			_requestedRetries.clear();
 			requestSome();
 		});
 }

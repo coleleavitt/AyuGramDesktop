@@ -38,21 +38,35 @@ void SetupTranslator(not_null<Ui::VerticalLayout*> container,
 	AddSubsectionTitle(container, tr::lng_translate_settings_subtitle()/*rpl::single(QString("Translate Messages"))*/);
 
 	const auto options = std::vector{
-		QString("Telegram"),
+		QString("Reverso"),
 		QString("Google"),
+		QString("DeepL"),
 		QString("Yandex")
+	};
+
+	const auto providers = std::vector{
+		QStringLiteral("reverso"),
+		QStringLiteral("google"),
+		QStringLiteral("deepl"),
+		QStringLiteral("yandex")
 	};
 
 	const auto getIndex = [=](const QString &val)
 	{
+		if (val == "reverso") {
+			return 0;
+		}
 		if (val == "telegram") {
 			return 0;
 		}
 		if (val == "google") {
 			return 1;
 		}
-		if (val == "yandex") {
+		if (val == "deepl") {
 			return 2;
+		}
+		if (val == "yandex") {
+			return 3;
 		}
 		return 0;
 	};
@@ -76,9 +90,7 @@ void SetupTranslator(not_null<Ui::VerticalLayout*> container,
 				{
 					const auto save = [=](int index)
 					{
-						const auto provider = (index == 0) ? "telegram" : (index == 1) ? "google" : "yandex";
-
-						AyuSettings::set_translationProvider(provider);
+						AyuSettings::set_translationProvider(providers[index]);
 						AyuSettings::save();
 					};
 					SingleChoiceBox(box,

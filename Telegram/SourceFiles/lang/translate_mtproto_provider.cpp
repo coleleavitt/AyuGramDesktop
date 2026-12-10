@@ -64,18 +64,18 @@ public:
 		};
 		const auto doneFromList = [=, session = _session](
 				const QVector<MTPTextWithEntities> &list) {
+			if (list.size() != requests.size()) {
+				failAll();
+				return;
+			}
 			for (auto i = 0; i != requests.size(); ++i) {
 				doneOne(
 					i,
-					(i < list.size())
-						? TranslateProviderResult{
-							.text = Api::ParseTextWithEntities(
-								session,
-								list[i]),
-						}
-						: TranslateProviderResult{
-							.error = TranslateProviderError::Unknown,
-						});
+					TranslateProviderResult{
+						.text = Api::ParseTextWithEntities(
+							session,
+							list[i]),
+					});
 			}
 			doneAll();
 		};

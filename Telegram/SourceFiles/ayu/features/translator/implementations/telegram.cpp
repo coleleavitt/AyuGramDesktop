@@ -9,6 +9,7 @@
 #include <QtNetwork/QNetworkReply>
 
 #include "api/api_text_entities.h"
+#include "ayu/features/translator/translation_result_validation.h"
 #include "main/main_session.h"
 
 namespace Ayu::Translator {
@@ -35,7 +36,8 @@ CallbackCancel TelegramTranslator::startTranslation(
 	{
 		const auto &data = result.data();
 		const auto &list = data.vresult().v;
-		if (list.isEmpty()) {
+		const auto expected = static_cast<int>(args.parsedData.texts.size());
+		if (list.size() != expected) {
 			args.onFail(false);
 		} else {
 			auto vec = std::vector<TextWithEntities>();
@@ -47,9 +49,13 @@ CallbackCancel TelegramTranslator::startTranslation(
 					.entities = Api::EntitiesFromMTP(
 						args.session,
 						d.ventities().v)
-				});
+					});
 			}
-			args.onSuccess(vec);
+			if (IsCompleteTranslationResult(vec, expected)) {
+				args.onSuccess(vec);
+			} else {
+				args.onFail(false);
+			}
 		}
 	}).fail([=](const MTP::Error &)
 	{

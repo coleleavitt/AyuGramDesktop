@@ -221,10 +221,14 @@ set(ayugram_files
         ayu/features/translator/ayu_translator.h
         ayu/features/translator/html_parser.cpp
         ayu/features/translator/html_parser.h
+        ayu/features/translator/translation_result_validation.cpp
+        ayu/features/translator/translation_result_validation.h
         ayu/features/translator/implementations/deepl.cpp
         ayu/features/translator/implementations/deepl.h
         ayu/features/translator/implementations/google.cpp
         ayu/features/translator/implementations/google.h
+        ayu/features/translator/implementations/reverso.cpp
+        ayu/features/translator/implementations/reverso.h
         ayu/features/translator/implementations/yandex.cpp
         ayu/features/translator/implementations/yandex.h
         ayu/features/translator/implementations/telegram.cpp

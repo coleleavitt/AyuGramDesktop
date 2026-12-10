@@ -43,6 +43,7 @@ private:
 	};
 	struct ItemToRequest {
 		int length = 0;
+		int retries = 0;
 	};
 
 	void setup();
@@ -70,6 +71,7 @@ private:
 	base::flat_map<not_null<HistoryItem*>, LanguageId> _switchTranslations;
 	base::flat_map<FullMsgId, ItemToRequest> _itemsToRequest;
 	std::vector<FullMsgId> _requested;
+	std::vector<int> _requestedRetries;
 	uint64 _requestToken = 0;
 	bool _requestInProcess = false;
 
@@ -79,4 +81,3 @@ private:
 };
 
 } // namespace HistoryView
-

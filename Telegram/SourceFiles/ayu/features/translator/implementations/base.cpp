@@ -18,6 +18,7 @@
 #include <vector>
 
 #include "./base.h"
+#include "ayu/features/translator/translation_result_validation.h"
 
 namespace Ayu::Translator {
 
@@ -218,6 +219,11 @@ CallbackCancel MultiThreadTranslator::startTranslation(const StartTranslationArg
 	auto finishSuccess = [state]()
 	{
 		if (state->finished) return;
+		if (!IsCompleteTranslationResult(state->results, state->total)) {
+			state->finished = true;
+			if (state->onFail) state->onFail(true);
+			return;
+		}
 		state->finished = true;
 		if (state->onSuccess) state->onSuccess(state->results);
 	};
@@ -230,9 +236,15 @@ CallbackCancel MultiThreadTranslator::startTranslation(const StartTranslationArg
 		singleArgs.parsedData.text = state->inputs[i];
 		singleArgs.parsedData.fromLang = state->from;
 		singleArgs.parsedData.toLang = state->to;
-		singleArgs.onSuccess = [state, i, finishSuccess](const TextWithEntities &translated) mutable
+		singleArgs.onSuccess = [state, i, finishFail, finishSuccess](const TextWithEntities &translated) mutable
 		{
 			if (state->finished) return;
+			if (translated.empty()) {
+				state->replies[i] = nullptr;
+				state->inProgress--;
+				finishFail();
+				return;
+			}
 			state->results[i] = translated;
 			state->replies[i] = nullptr;
 			state->inProgress--;
@@ -249,6 +261,7 @@ CallbackCancel MultiThreadTranslator::startTranslation(const StartTranslationArg
 			if (state->finished) return;
 
 			state->replies[i] = nullptr;
+			state->inProgress--;
 
 			if (!retryable) {
 				finishFail();
@@ -275,10 +288,14 @@ CallbackCancel MultiThreadTranslator::startTranslation(const StartTranslationArg
 								 if (state->finished) return;
 								 timer->deleteLater();
 								 state->retryTimers[i] = nullptr;
+								 state->inProgress++;
 								 state->tryTranslateIndex(i);
 							 });
 
 			timer->start(delayMs);
+			if (!state->finished && state->pump) {
+				state->pump();
+			}
 		};
 
 		const auto r = state->self->startSingleTranslation(singleArgs);

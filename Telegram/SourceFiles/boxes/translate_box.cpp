@@ -97,8 +97,15 @@ void TranslateBox(not_null<Ui::GenericBox *> box,
 									.error = UiError::Unknown,
 								});
 							} else {
+								auto text = Api::ParseTextWithEntities(&peer->session(), list.front());
+								if (text.empty()) {
+									done(TranslateBoxContentResult{
+										.error = UiError::Unknown,
+									});
+									return;
+								}
 								done(TranslateBoxContentResult{
-									.text = Api::ParseTextWithEntities(&peer->session(), list.front()),
+									.text = std::move(text),
 									.error = UiError::None,
 								});
 							}
