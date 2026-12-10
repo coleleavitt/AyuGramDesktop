@@ -14,6 +14,7 @@
 
 #include "api/api_text_entities.h"
 #include "ayu/ayu_settings.h"
+#include "ayu/features/translator/translation_cache.h"
 #include "ayu/features/translator/translation_result_validation.h"
 #include "data/data_peer.h"
 #include "data/data_session.h"
@@ -27,18 +28,18 @@
 
 namespace Ayu::Translator {
 
+// The selected provider first, then the rest by measured quality and
+// reliability. "telegram" used to be silently replaced by Reverso here.
 static std::vector<QString> getProviderChain(const QString &primary) {
 	std::vector<QString> chain;
-	const auto selected = (primary.isEmpty() || primary == QStringLiteral("telegram"))
-		? QStringLiteral("reverso")
-		: primary;
+	const auto selected = primary.isEmpty() ? QStringLiteral("yandex") : primary;
 	chain.push_back(selected);
 	for (const auto &p : {
-		QStringLiteral("reverso"),
+		QStringLiteral("yandex"),
 		QStringLiteral("google"),
 		QStringLiteral("deepl"),
-		QStringLiteral("yandex"),
-		QStringLiteral("telegram")
+		QStringLiteral("telegram"),
+		QStringLiteral("reverso")
 	}) {
 		if (p != selected) {
 			chain.push_back(p);
@@ -368,13 +369,222 @@ void TranslateManager::resetCache() {
 	_cacheList.clear();
 	_cacheMap.clear();
 
+	// Fail what is in flight instead of dropping it: a dropped request never
+	// called back, so the translate box spun forever.
 	auto pending = std::move(_pending);
 	_pending.clear();
 	for (auto &[id, entry] : pending) {
 		if (entry.cancel) {
 			entry.cancel();
 		}
+		if (entry.fail) {
+			entry.fail(MTP::Error(MTP::Error::MTPLocal("TRANSLATION_CANCELLED", "Translation provider changed.")));
+		}
 	}
+}
+
+CallbackCancel TranslateManager::translateBatch(
+		not_null<Main::Session*> session,
+		std::vector<BatchItem> items,
+		const QString &toLang,
+		BatchDoneOne doneOne,
+		std::function<void()> doneAll) {
+	struct State
+	{
+		Main::Session *session = nullptr;
+		std::vector<BatchItem> items;
+		std::vector<QString> hashes;
+		std::vector<bool> delivered;
+		QString toLang;
+		std::vector<QString> chain;
+		BatchDoneOne doneOne;
+		std::function<void()> doneAll;
+		CallbackCancel cancelCurrent;
+		std::function<void(std::vector<int>, int)> run;
+		int remaining = 0;
+		bool finished = false;
+	};
+	const auto state = std::make_shared<State>();
+	state->session = session;
+	state->items = std::move(items);
+	state->toLang = toLang;
+	state->doneOne = std::move(doneOne);
+	state->doneAll = std::move(doneAll);
+	state->chain = getProviderChain(AyuSettings::getInstance().translationProvider);
+	state->remaining = int(state->items.size());
+	state->delivered.resize(state->items.size(), false);
+
+	// The selected provider is part of the cache key, so switching providers
+	// translates again, while fallback results for the same choice are reused.
+	const auto primary = state->chain.front();
+	for (const auto &item : state->items) {
+		state->hashes.push_back(SourceHash(item.text) + u':' + primary);
+	}
+
+	const auto finish = [=] {
+		if (state->finished) {
+			return;
+		}
+		state->finished = true;
+		state->cancelCurrent = nullptr;
+		// run captures state, so clear it to break the cycle, but not while
+		// it may still be on the stack.
+		crl::on_main([state] {
+			state->run = nullptr;
+		});
+		if (state->doneAll) {
+			state->doneAll();
+		}
+	};
+	const auto deliver = [=](int index, const TextWithEntities &text, const QString &provider, bool store) {
+		if (state->finished || state->delivered[index]) {
+			return;
+		}
+		state->delivered[index] = true;
+		const auto &item = state->items[index];
+		if (!text.empty()) {
+			if (item.peer && item.msg) {
+				RememberProvenance(FullMsgId(item.peer, item.msg), provider, state->toLang);
+				if (store) {
+					StoreCachedTranslation(
+						state->session,
+						item.peer,
+						item.msg,
+						state->toLang,
+						state->hashes[index],
+						text,
+						provider);
+				}
+			}
+			if (store) {
+				insertToCache(
+					generateCacheKey(item.text.text, item.text.entities, primary, state->toLang),
+					CacheEntry{
+						.originalText = item.text,
+						.translatedText = text,
+						.fromLang = QStringLiteral("auto"),
+						.toLang = state->toLang,
+						.provider = provider,
+					});
+			}
+		}
+		if (state->doneOne) {
+			state->doneOne(index, text, provider);
+		}
+		if (--state->remaining <= 0) {
+			finish();
+		}
+	};
+
+	// 1. Cached results: the message's stored translation, then texts seen
+	// earlier in this run (messages without an id, the translate box).
+	auto pendingIndices = std::vector<int>();
+	for (auto i = 0; i != int(state->items.size()); ++i) {
+		const auto &item = state->items[i];
+		if (item.text.text.trimmed().isEmpty() || toLang.isEmpty()) {
+			deliver(i, {}, QString(), false);
+			continue;
+		}
+		if (const auto cached = LoadCachedTranslation(session, item.peer, item.msg, toLang, state->hashes[i])) {
+			deliver(i, cached->text, cached->provider, false);
+			continue;
+		}
+		const auto key = generateCacheKey(item.text.text, item.text.entities, primary, toLang);
+		if (const auto cached = getFromCache(key)) {
+			deliver(i, cached->translatedText, cached->provider, true);
+			continue;
+		}
+		pendingIndices.push_back(i);
+	}
+	if (state->finished) {
+		return [] {};
+	}
+
+	// 2. Providers in order; each one only gets the items still missing.
+	state->run = [=](std::vector<int> indices, int providerIndex) {
+		if (state->finished) {
+			return;
+		}
+		if (indices.empty() || providerIndex >= int(state->chain.size())) {
+			for (const auto index : indices) {
+				deliver(index, {}, QString(), false);
+			}
+			return;
+		}
+		const auto provider = state->chain[providerIndex];
+		auto texts = std::vector<TextWithEntities>();
+		auto mtpTexts = QVector<MTPTextWithEntities>();
+		texts.reserve(indices.size());
+		mtpTexts.reserve(indices.size());
+		for (const auto index : indices) {
+			const auto &text = state->items[index].text;
+			texts.push_back(text);
+			mtpTexts.push_back(MTP_textWithEntities(
+				MTP_string(text.text),
+				Api::EntitiesToMTP(state->session, text.entities, Api::ConvertOption::SkipLocal)));
+		}
+		using Flag = MTPmessages_TranslateText::Flag;
+		const auto answered = std::make_shared<bool>(false);
+		auto args = StartTranslationArgs{
+			.session = state->session,
+			.requestData = PassedData{
+				.flags = MTP_flags(Flag::f_text),
+				.peer = MTP_inputPeerEmpty(),
+				.idList = MTPVector<MTPint>(),
+				.text = MTP_vector<MTPTextWithEntities>(mtpTexts),
+				.toLang = MTP_string(state->toLang),
+			},
+			.parsedData = ParsedData{
+				.texts = std::move(texts),
+				.fromLang = QStringLiteral("auto"),
+				.toLang = state->toLang,
+			},
+			.onSuccess = [=](const std::vector<TextWithEntities> &translated) {
+				if (state->finished || *answered) {
+					return;
+				}
+				*answered = true;
+				auto failed = std::vector<int>();
+				for (auto k = 0; k != int(indices.size()); ++k) {
+					const auto ok = (k < int(translated.size()))
+						&& !translated[k].text.trimmed().isEmpty()
+						&& !LooksLikeServiceNotice(translated[k].text);
+					if (ok) {
+						deliver(indices[k], translated[k], provider, true);
+					} else {
+						failed.push_back(indices[k]);
+					}
+				}
+				if (state->run) {
+					state->run(std::move(failed), providerIndex + 1);
+				}
+			},
+			.onFail = [=](bool) {
+				if (state->finished || *answered) {
+					return;
+				}
+				*answered = true;
+				if (state->run) {
+					state->run(indices, providerIndex + 1);
+				}
+			},
+		};
+		state->cancelCurrent = startWithProvider(provider, args);
+	};
+	state->run(std::move(pendingIndices), 0);
+
+	return [=] {
+		if (state->finished) {
+			return;
+		}
+		state->finished = true;
+		if (const auto cancel = base::take(state->cancelCurrent)) {
+			cancel();
+		}
+		crl::on_main([state] {
+			state->run = nullptr;
+		});
+	};
 }
 
 TranslateManager *TranslateManager::currentInstance() {

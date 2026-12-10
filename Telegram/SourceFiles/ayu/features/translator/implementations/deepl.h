@@ -15,7 +15,10 @@
 
 namespace Ayu::Translator {
 
-class DeepLTranslator final : public MultiThreadTranslator
+// Uses the endpoint of DeepL's iOS app (oneshot-free), which takes a whole
+// batch in one request. The old www2 jsonrpc endpoint now answers every
+// request with an "update the app" notice instead of a translation.
+class DeepLTranslator final : public BaseTranslator
 {
 	Q_OBJECT
 
@@ -24,14 +27,16 @@ public:
 
 	[[nodiscard]] QSet<QString> supportedLanguages() const override;
 
-	[[nodiscard]] QPointer<QNetworkReply> startSingleTranslation(
-		const MultiThreadArgs &args
+	[[nodiscard]] CallbackCancel startTranslation(
+		const StartTranslationArgs &args
 	) override;
 
 private:
 	explicit DeepLTranslator(QObject *parent = nullptr);
 
 	QNetworkAccessManager _nam;
+	QString _instanceId;
+	QString _sessionId;
 };
 
 }

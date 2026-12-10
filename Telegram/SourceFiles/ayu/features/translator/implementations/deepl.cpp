@@ -16,6 +16,7 @@
 #include <QtNetwork/QNetworkRequest>
 #include <QtNetwork/QNetworkReply>
 #include <QtCore/QUrl>
+#include <QtCore/QUuid>
 
 #include "ayu/features/translator/html_parser.h"
 
@@ -23,10 +24,25 @@ namespace Ayu::Translator {
 
 namespace {
 
-constexpr auto kDeepLUrl = "https://www2.deepl.com/jsonrpc";
+constexpr auto kDeepLUrl = "https://oneshot-free.www.deepl.com/v1/translate";
+constexpr auto kAppVersion = "26.61";
+constexpr auto kAppBuild = "3162689832";
+constexpr auto kTimeoutMs = 20000;
 
-QString mapToDeepLLang(const QString &lang) {
-	return lang.toUpper();
+QString mapToDeepLTarget(const QString &lang) {
+	const auto code = lang.trimmed().toLower();
+	if (code == u"en"_q) {
+		return u"EN-US"_q;
+	} else if (code == u"pt"_q) {
+		return u"PT-BR"_q;
+	} else if (code == u"zh"_q || code == u"zh-hans"_q || code == u"zh-cn"_q) {
+		return u"ZH-HANS"_q;
+	} else if (code == u"zh-hant"_q || code == u"zh-tw"_q) {
+		return u"ZH-HANT"_q;
+	} else if (code == u"no"_q) {
+		return u"NB"_q;
+	}
+	return code.section('-', 0, 0).toUpper();
 }
 
 } // namespace
@@ -37,7 +53,9 @@ DeepLTranslator &DeepLTranslator::instance() {
 }
 
 DeepLTranslator::DeepLTranslator(QObject *parent)
-	: MultiThreadTranslator(parent) {
+	: BaseTranslator(parent)
+	, _instanceId(QUuid::createUuid().toString(QUuid::WithoutBraces))
+	, _sessionId(QUuid::createUuid().toString(QUuid::WithoutBraces)) {
 }
 
 QSet<QString> DeepLTranslator::supportedLanguages() const {
@@ -54,117 +72,79 @@ QSet<QString> DeepLTranslator::supportedLanguages() const {
 	return languages;
 }
 
-QPointer<QNetworkReply> DeepLTranslator::startSingleTranslation(
-	const MultiThreadArgs &args
+CallbackCancel DeepLTranslator::startTranslation(
+	const StartTranslationArgs &args
 ) {
-	const auto &text = args.parsedData.text;
-	const auto &fromLang = args.parsedData.fromLang;
-	const auto &toLang = args.parsedData.toLang;
+	const auto &texts = args.parsedData.texts;
 	const auto onSuccess = args.onSuccess;
 	const auto onFail = args.onFail;
-
-	if (text.empty() || toLang.isEmpty()) {
+	if (texts.empty() || args.parsedData.toLang.trimmed().isEmpty()) {
 		if (onFail) onFail(false);
-		return nullptr;
+		return [] {};
+	}
+	const auto target = mapToDeepLTarget(args.parsedData.toLang);
+	if (!supportedLanguages().contains(target.left(2).toLower())) {
+		if (onFail) onFail(false);
+		return [] {};
 	}
 
-	const auto sourceLang = (fromLang.trimmed().isEmpty() || fromLang == QStringLiteral("auto"))
-		? QStringLiteral("auto")
-		: mapToDeepLLang(fromLang.trimmed());
-	const auto targetLang = mapToDeepLLang(toLang.trimmed());
-
-	const auto textToTranslate = shouldWrapInHtml() ? Html::entitiesToHtml(text) : text.text;
-
-	QJsonObject textObj;
-	textObj.insert(QStringLiteral("text"), textToTranslate);
-	textObj.insert(QStringLiteral("requestAlternatives"), 0);
-
-	QJsonArray textsArray;
-	textsArray.append(textObj);
-
-	QJsonObject langObj;
-	langObj.insert(QStringLiteral("source_lang_user_selected"), sourceLang);
-	langObj.insert(QStringLiteral("target_lang"), targetLang);
-
-	QJsonObject commonJobParams;
-	commonJobParams.insert(QStringLiteral("wasSpoken"), false);
-	commonJobParams.insert(QStringLiteral("transcribe_as"), QString());
-
-	QJsonObject params;
-	params.insert(QStringLiteral("texts"), textsArray);
-	params.insert(QStringLiteral("splitting"), QStringLiteral("newlines"));
-	params.insert(QStringLiteral("lang"), langObj);
-	params.insert(QStringLiteral("commonJobParams"), commonJobParams);
-
-	QJsonObject requestBody;
-	requestBody.insert(QStringLiteral("jsonrpc"), QStringLiteral("2.0"));
-	requestBody.insert(QStringLiteral("method"), QStringLiteral("LMT_handle_texts"));
-	requestBody.insert(QStringLiteral("id"), 1);
-	requestBody.insert(QStringLiteral("params"), params);
-
-	const auto body = QJsonDocument(requestBody).toJson(QJsonDocument::Compact);
+	auto list = QJsonArray();
+	for (const auto &text : texts) {
+		list.append(text.text);
+	}
+	auto body = QJsonObject();
+	body.insert(u"text"_q, list);
+	body.insert(u"target_lang"_q, target);
 
 	QNetworkRequest req(QUrl(QString::fromLatin1(kDeepLUrl)));
-	const auto userAgent = randomDesktopUserAgent();
-	req.setHeader(QNetworkRequest::UserAgentHeader, userAgent);
-	req.setHeader(QNetworkRequest::ContentTypeHeader, QStringLiteral("application/json"));
-	req.setRawHeader(QByteArrayLiteral("Accept"), QByteArrayLiteral("application/json"));
+	req.setHeader(QNetworkRequest::ContentTypeHeader, u"application/json"_q);
+	req.setHeader(
+		QNetworkRequest::UserAgentHeader,
+		u"DeepL iOS %1 (%2)"_q.arg(QString::fromLatin1(kAppVersion), QString::fromLatin1(kAppBuild)));
+	req.setRawHeader("Accept", "application/json");
+	req.setRawHeader("x-app-os-name", "iOS");
+	req.setRawHeader("x-app-os-version", "26.1");
+	req.setRawHeader("x-app-version", kAppVersion);
+	req.setRawHeader("x-app-build", kAppBuild);
+	req.setRawHeader("x-app-device", "iPhone17,1");
+	req.setRawHeader("x-app-instance-id", _instanceId.toLatin1());
+	req.setRawHeader("x-app-session-id", _sessionId.toLatin1());
+	req.setTransferTimeout(kTimeoutMs);
 
-	QPointer<QNetworkReply> reply = _nam.post(req, body);
+	const auto expected = int(texts.size());
+	QPointer<QNetworkReply> reply = _nam.post(req, QJsonDocument(body).toJson(QJsonDocument::Compact));
+	QObject::connect(reply, &QNetworkReply::finished, reply, [reply, onSuccess, onFail, expected] {
+		if (!reply) return;
+		reply->deleteLater();
+		const auto status = reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
+		if (reply->error() != QNetworkReply::NoError) {
+			// 429 and network errors are worth a later retry; the caller moves
+			// on to the next provider meanwhile.
+			if (onFail) onFail(status == 429 || status == 0 || status >= 500);
+			return;
+		}
+		const auto doc = QJsonDocument::fromJson(reply->readAll());
+		const auto translations = doc.object().value(u"translations"_q).toArray();
+		if (translations.size() != expected) {
+			if (onFail) onFail(false);
+			return;
+		}
+		auto result = std::vector<TextWithEntities>();
+		result.reserve(expected);
+		for (const auto &value : translations) {
+			const auto text = value.toObject().value(u"text"_q).toString();
+			result.push_back(shouldWrapInHtml()
+				? Html::htmlToEntities(text)
+				: TextWithEntities{ text });
+		}
+		if (onSuccess) onSuccess(result);
+	});
 
-	auto timer = new QTimer(reply);
-	timer->setSingleShot(true);
-	timer->setInterval(15000);
-	QObject::connect(timer,
-					 &QTimer::timeout,
-					 reply,
-					 [reply]
-					 {
-						 if (!reply) return;
-						 if (reply->isRunning()) reply->abort();
-					 });
-	timer->start();
-
-	QObject::connect(reply,
-					 &QNetworkReply::finished,
-					 reply,
-					 [reply, onSuccess = onSuccess, onFail = onFail, timer]
-					 {
-						 if (!reply) return;
-						 timer->stop();
-						 const auto guard = std::unique_ptr<QNetworkReply, void(*)(QNetworkReply *)>(
-							 reply,
-							 [](QNetworkReply *r) { r->deleteLater(); });
-						 if (reply->error() != QNetworkReply::NoError) {
-							 if (onFail) onFail(true);
-							 return;
-						 }
-						 const auto body = reply->readAll();
-						 QJsonParseError parseError{};
-						 const auto doc = QJsonDocument::fromJson(body, &parseError);
-						 if (parseError.error != QJsonParseError::NoError || !doc.isObject()) {
-							 if (onFail) onFail(false);
-							 return;
-						 }
-						 const auto root = doc.object();
-						 const auto resultObj = root.value(QStringLiteral("result")).toObject();
-						 const auto textsArr = resultObj.value(QStringLiteral("texts")).toArray();
-						 if (textsArr.isEmpty()) {
-							 if (onFail) onFail(false);
-							 return;
-						 }
-						 const auto translatedText = textsArr.at(0).toObject()
-							 .value(QStringLiteral("text")).toString();
-						 if (translatedText.trimmed().isEmpty()) {
-							 if (onFail) onFail(false);
-							 return;
-						 }
-						 if (onSuccess) onSuccess(shouldWrapInHtml()
-							 ? Html::htmlToEntities(translatedText)
-							 : TextWithEntities{translatedText});
-					 });
-
-	return reply;
+	return [reply] {
+		if (reply && reply->isRunning()) {
+			reply->abort();
+		}
+	};
 }
 
 }

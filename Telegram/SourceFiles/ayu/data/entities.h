@@ -135,3 +135,19 @@ public:
 	int messageId;
 	int entityCreateDate;
 };
+
+// A translation of one message, reused until the message text changes.
+class TranslationCacheEntry
+{
+public:
+	ID fakeId;
+	ID userId;
+	ID dialogId;
+	int messageId;
+	std::string toLang;
+	std::string sourceHash; // hash of the original text and entities
+	std::string provider;
+	std::string text;
+	std::string entities; // JSON: [[type, offset, length, data], ...]
+	int entityCreateDate;
+};

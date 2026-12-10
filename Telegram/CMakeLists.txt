@@ -219,6 +219,10 @@ set(ayugram_files
         ayu/features/forward/ayu_sync.h
         ayu/features/translator/ayu_translator.cpp
         ayu/features/translator/ayu_translator.h
+        ayu/features/translator/ayu_translate_provider.cpp
+        ayu/features/translator/ayu_translate_provider.h
+        ayu/features/translator/translation_cache.cpp
+        ayu/features/translator/translation_cache.h
         ayu/features/translator/html_parser.cpp
         ayu/features/translator/html_parser.h
         ayu/features/translator/translation_result_validation.cpp

@@ -13,6 +13,7 @@
 
 #include "base/random.h"
 
+#include <algorithm>
 #include <cmath>
 #include <memory>
 #include <vector>
@@ -216,19 +217,36 @@ CallbackCancel MultiThreadTranslator::startTranslation(const StartTranslationArg
 		if (state->onFail) state->onFail(true);
 	};
 
+	// Items that failed keep an empty result; the caller sends only those to
+	// the next provider. The batch fails as a whole only if nothing worked.
 	auto finishSuccess = [state]()
 	{
 		if (state->finished) return;
-		if (!IsCompleteTranslationResult(state->results, state->total)) {
-			state->finished = true;
+		state->finished = true;
+		const auto anyTranslated = std::any_of(
+			state->results.begin(),
+			state->results.end(),
+			[](const TextWithEntities &item) { return !item.empty(); });
+		if (!anyTranslated) {
 			if (state->onFail) state->onFail(true);
 			return;
 		}
-		state->finished = true;
 		if (state->onSuccess) state->onSuccess(state->results);
 	};
 
-	state->tryTranslateIndex = [state, finishFail, finishSuccess, maxRetries, baseWaitTime](int i) mutable
+	auto completeOne = [state, finishSuccess]() mutable
+	{
+		if (state->finished) return;
+		if (state->nextIndex >= state->total && state->inProgress == 0) {
+			finishSuccess();
+			return;
+		}
+		if (state->pump) {
+			state->pump();
+		}
+	};
+
+	state->tryTranslateIndex = [state, completeOne, maxRetries, baseWaitTime](int i) mutable
 	{
 		if (state->finished) return;
 
@@ -236,27 +254,15 @@ CallbackCancel MultiThreadTranslator::startTranslation(const StartTranslationArg
 		singleArgs.parsedData.text = state->inputs[i];
 		singleArgs.parsedData.fromLang = state->from;
 		singleArgs.parsedData.toLang = state->to;
-		singleArgs.onSuccess = [state, i, finishFail, finishSuccess](const TextWithEntities &translated) mutable
+		singleArgs.onSuccess = [state, i, completeOne](const TextWithEntities &translated) mutable
 		{
 			if (state->finished) return;
-			if (translated.empty()) {
-				state->replies[i] = nullptr;
-				state->inProgress--;
-				finishFail();
-				return;
-			}
-			state->results[i] = translated;
+			state->results[i] = translated; // may be empty: counted as failed
 			state->replies[i] = nullptr;
 			state->inProgress--;
-			if (state->nextIndex >= state->total && state->inProgress == 0) {
-				finishSuccess();
-				return;
-			}
-			if (!state->finished && state->pump) {
-				state->pump();
-			}
+			completeOne();
 		};
-		singleArgs.onFail = [state, i, finishFail, maxRetries, baseWaitTime](bool retryable) mutable
+		singleArgs.onFail = [state, i, completeOne, maxRetries, baseWaitTime](bool retryable) mutable
 		{
 			if (state->finished) return;
 
@@ -264,14 +270,14 @@ CallbackCancel MultiThreadTranslator::startTranslation(const StartTranslationArg
 			state->inProgress--;
 
 			if (!retryable) {
-				finishFail();
+				completeOne();
 				return;
 			}
 
 			state->retryCount[i]++;
 
 			if (state->retryCount[i] >= maxRetries) {
-				finishFail();
+				completeOne();
 				return;
 			}
 

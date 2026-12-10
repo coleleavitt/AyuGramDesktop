@@ -99,6 +99,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 // AyuGram includes
 #include "ayu/ayu_settings.h"
 #include "ayu/features/forward/ayu_forward.h"
+#include "ayu/features/translator/translation_cache.h"
 #include "ayu/ui/context_menu/context_menu.h"
 
 
@@ -1265,6 +1266,14 @@ base::unique_qptr<Ui::PopupMenu> FillContextMenu(not_null<ListWidget *> list, co
 			const auto translate = mediaHasTextForCopy
 				? (HistoryView::TransribedText(item).append('\n').append(item->originalText()))
 				: item->originalText();
+			if (const auto translation = item->translation();
+				translation && translation->used && item->history()->translatedTo()) {
+				if (const auto provenance = Ayu::Translator::LookupProvenance(item->fullId())) {
+					result->addAction(
+						u"Translated by "_q + Ayu::Translator::ProviderDisplayName(provenance->provider),
+						[] {})->setEnabled(false);
+				}
+			}
 			if ((!item->translation() || !item->history()->translatedTo()) && !translate.text.isEmpty() &&
 				!Ui::SkipTranslate(translate)) {
 				result->addAction(

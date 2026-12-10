@@ -144,6 +144,24 @@ auto storage = make_storage(
 		make_column("dialogId", &SpyMessageContentsRead::dialogId),
 		make_column("messageId", &SpyMessageContentsRead::messageId),
 		make_column("entityCreateDate", &SpyMessageContentsRead::entityCreateDate)
+	),
+	make_index("idx_translation_cache_userId_dialogId_messageId_toLang",
+			   column<TranslationCacheEntry>(&TranslationCacheEntry::userId),
+			   column<TranslationCacheEntry>(&TranslationCacheEntry::dialogId),
+			   column<TranslationCacheEntry>(&TranslationCacheEntry::messageId),
+			   column<TranslationCacheEntry>(&TranslationCacheEntry::toLang)),
+	make_table<TranslationCacheEntry>(
+		"TranslationCache",
+		make_column("fakeId", &TranslationCacheEntry::fakeId, primary_key().autoincrement()),
+		make_column("userId", &TranslationCacheEntry::userId),
+		make_column("dialogId", &TranslationCacheEntry::dialogId),
+		make_column("messageId", &TranslationCacheEntry::messageId),
+		make_column("toLang", &TranslationCacheEntry::toLang),
+		make_column("sourceHash", &TranslationCacheEntry::sourceHash),
+		make_column("provider", &TranslationCacheEntry::provider),
+		make_column("text", &TranslationCacheEntry::text),
+		make_column("entities", &TranslationCacheEntry::entities),
+		make_column("entityCreateDate", &TranslationCacheEntry::entityCreateDate)
 	)
 );
 
@@ -242,6 +260,62 @@ void initialize() {
 		if (!storage.get_pointer<SchemaVersion>(1)) {
 			storage.insert(SchemaVersion{1, 0});
 		}
+	}
+}
+
+std::optional<TranslationCacheEntry> getTranslation(
+		ID userId,
+		ID dialogId,
+		int messageId,
+		const std::string &toLang) {
+	try {
+		auto rows = storage.get_all<TranslationCacheEntry>(
+			where(
+				column<TranslationCacheEntry>(&TranslationCacheEntry::userId) == userId and
+				column<TranslationCacheEntry>(&TranslationCacheEntry::dialogId) == dialogId and
+				column<TranslationCacheEntry>(&TranslationCacheEntry::messageId) == messageId and
+				column<TranslationCacheEntry>(&TranslationCacheEntry::toLang) == toLang
+			),
+			order_by(&TranslationCacheEntry::fakeId).desc(),
+			limit(1)
+		);
+		if (rows.empty()) {
+			return std::nullopt;
+		}
+		return std::move(rows.front());
+	} catch (std::exception &ex) {
+		LOG(("Failed to read cached translation: %1").arg(ex.what()));
+		return std::nullopt;
+	}
+}
+
+void putTranslation(const TranslationCacheEntry &entry) {
+	try {
+		storage.begin_transaction();
+		storage.remove_all<TranslationCacheEntry>(
+			where(
+				column<TranslationCacheEntry>(&TranslationCacheEntry::userId) == entry.userId and
+				column<TranslationCacheEntry>(&TranslationCacheEntry::dialogId) == entry.dialogId and
+				column<TranslationCacheEntry>(&TranslationCacheEntry::messageId) == entry.messageId and
+				column<TranslationCacheEntry>(&TranslationCacheEntry::toLang) == entry.toLang
+			)
+		);
+		storage.insert(entry);
+		storage.commit();
+	} catch (std::exception &ex) {
+		try {
+			storage.rollback();
+		} catch (...) {
+		}
+		LOG(("Failed to save cached translation: %1").arg(ex.what()));
+	}
+}
+
+void clearTranslations() {
+	try {
+		storage.remove_all<TranslationCacheEntry>();
+	} catch (std::exception &ex) {
+		LOG(("Failed to clear cached translations: %1").arg(ex.what()));
 	}
 }
 

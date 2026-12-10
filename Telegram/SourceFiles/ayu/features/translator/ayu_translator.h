@@ -97,6 +97,25 @@ public:
 
     void resetCache();
 
+    struct BatchItem
+    {
+        PeerId peer = 0;
+        MsgId msg = 0;
+        TextWithEntities text;
+    };
+    using BatchDoneOne = std::function<void(int index, const TextWithEntities &text, const QString &provider)>;
+
+    // Translates each item with the selected provider, then falls back to the
+    // others for the items that are still untranslated. Results come from the
+    // persistent cache when the message text has not changed. doneOne is called
+    // exactly once per item (an empty text means it failed), then doneAll.
+    CallbackCancel translateBatch(
+        not_null<Main::Session*> session,
+        std::vector<BatchItem> items,
+        const QString &toLang,
+        BatchDoneOne doneOne,
+        std::function<void()> doneAll);
+
     static TranslateManager *currentInstance();
     static void init();
     static TranslateManager *instance;
@@ -108,6 +127,7 @@ private:
         TextWithEntities translatedText;
         QString fromLang;
         QString toLang;
+        QString provider;
     };
 
     using CacheKey = QString;

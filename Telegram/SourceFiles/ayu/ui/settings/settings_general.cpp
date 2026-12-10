@@ -37,36 +37,30 @@ void SetupTranslator(not_null<Ui::VerticalLayout*> container,
 
 	AddSubsectionTitle(container, tr::lng_translate_settings_subtitle()/*rpl::single(QString("Translate Messages"))*/);
 
+	// Ordered by measured quality. "telegram" used to be shown as Reverso
+	// (and translated with Reverso), while chat translation used Telegram.
 	const auto options = std::vector{
-		QString("Reverso"),
+		QString("Yandex"),
 		QString("Google"),
 		QString("DeepL"),
-		QString("Yandex")
+		QString("Telegram"),
+		QString("Reverso")
 	};
 
 	const auto providers = std::vector{
-		QStringLiteral("reverso"),
+		QStringLiteral("yandex"),
 		QStringLiteral("google"),
 		QStringLiteral("deepl"),
-		QStringLiteral("yandex")
+		QStringLiteral("telegram"),
+		QStringLiteral("reverso")
 	};
 
 	const auto getIndex = [=](const QString &val)
 	{
-		if (val == "reverso") {
-			return 0;
-		}
-		if (val == "telegram") {
-			return 0;
-		}
-		if (val == "google") {
-			return 1;
-		}
-		if (val == "deepl") {
-			return 2;
-		}
-		if (val == "yandex") {
-			return 3;
+		for (auto i = 0; i != int(providers.size()); ++i) {
+			if (providers[i] == val) {
+				return i;
+			}
 		}
 		return 0;
 	};

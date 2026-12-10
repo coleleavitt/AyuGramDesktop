@@ -8,6 +8,7 @@
 
 #include "entities.h"
 #include <functional>
+#include <optional>
 
 
 class SchemaVersion
@@ -55,5 +56,9 @@ bool hasFilters();
 bool hasPerDialogFilters();
 
 void moveCurrentDatabase();
+
+std::optional<TranslationCacheEntry> getTranslation(ID userId, ID dialogId, int messageId, const std::string &toLang);
+void putTranslation(const TranslationCacheEntry &entry);
+void clearTranslations();
 
 }

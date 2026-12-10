@@ -116,6 +116,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 // AyuGram includes
 #include "ayu/ayu_settings.h"
 #include "ayu/features/filters/filters_cache_controller.h"
+#include "ayu/features/translator/translation_cache.h"
 #include "ayu/ui/context_menu/context_menu.h"
 #include "ayu/ui/settings/filters/edit_filter.h"
 #include "ayu/utils/telegram_helpers.h"
@@ -2862,6 +2863,14 @@ void HistoryInner::showContextMenu(QContextMenuEvent *e, bool showFromTouch) {
 					if (!hasRestriction && (view->hasVisibleText() || mediaHasTextForCopy)) {
 						_menu->addAction(
 							tr::lng_context_copy_text(tr::now), [=] { copyContextText(itemId); }, &st::menuIconCopy);
+					}
+					if (const auto translation = item->translation();
+						translation && translation->used && _history->translatedTo()) {
+						if (const auto provenance = Ayu::Translator::LookupProvenance(item->fullId())) {
+							_menu->addAction(
+								u"Translated by "_q + Ayu::Translator::ProviderDisplayName(provenance->provider),
+								[] {})->setEnabled(false);
+						}
 					}
 					if ((!item->translation() || !_history->translatedTo()) &&
 						(view->hasVisibleText() || mediaHasTextForCopy)) {

@@ -18,6 +18,9 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "lang/translate_url_provider.h"
 #include "platform/platform_translate_provider.h"
 
+// AyuGram includes
+#include "ayu/features/translator/ayu_translate_provider.h"
+
 namespace {
 
 base::options::option<QString> OptionTranslateUrlTemplate({
@@ -42,7 +45,9 @@ std::unique_ptr<TranslateProvider> CreateTranslateProvider(
 		&& Platform::IsTranslateProviderAvailable()) {
 		return Platform::CreateTranslateProvider();
 	}
-	return CreateMTProtoTranslateProvider(session);
+	// AyuGram: chat translation goes through the selected AyuGram provider
+	// (Telegram is one of them), with fallbacks and the translation cache.
+	return Ayu::Translator::CreateAyuTranslateProvider(session);
 }
 
 TranslateProviderRequest PrepareTranslateProviderRequest(

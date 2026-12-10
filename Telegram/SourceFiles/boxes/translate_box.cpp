@@ -27,6 +27,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 
 // AyuGram includes
 #include "ayu/features/translator/ayu_translator.h"
+#include "ayu/features/translator/translation_cache.h"
 
 
 namespace Ui {
@@ -53,9 +54,6 @@ void TranslateBox(not_null<Ui::GenericBox *> box,
 	const auto request = std::make_shared<TranslateProviderRequest>(
 		PrepareTranslateProviderRequest(state->provider.get(), peer, msgId, std::move(text)));
 
-	using Flag = MTPmessages_TranslateText::Flag;
-	const auto reqMsgId = request->msgId;
-	const auto flags = reqMsgId ? (Flag::f_peer | Flag::f_id) : !request->text.text.isEmpty() ? Flag::f_text : Flag(0);
 
 	TranslateBoxContent(
 		box,
@@ -74,50 +72,38 @@ void TranslateBox(not_null<Ui::GenericBox *> box,
 				[=](LanguageId to, Fn<void(TranslateBoxContentResult)> done)
 			{
 				using UiError = TranslateBoxContentError;
-				Ayu::Translator::TranslateManager::currentInstance()
-					->request(&peer->session(),
-							  MTP_flags(flags),
-							  reqMsgId ? peer->input() : MTP_inputPeerEmpty(),
-							  (reqMsgId ? MTP_vector<MTPint>(1, MTP_int(reqMsgId)) : MTPVector<MTPint>()),
-							  (reqMsgId ? MTPVector<MTPTextWithEntities>()
-										: MTP_vector<MTPTextWithEntities>(
-											  1,
-											  MTP_textWithEntities(MTP_string(request->text.text),
-																   Api::EntitiesToMTP(&peer->session(),
-																					  request->text.entities,
-																					  Api::ConvertOption::SkipLocal)))),
-							  MTP_string(to.twoLetterCode()))
-					.done(
-						[=](const MTPmessages_TranslatedText &result)
-						{
-							const auto &data = result.data();
-							const auto &list = data.vresult().v;
-							if (list.isEmpty()) {
-								done(TranslateBoxContentResult{
-									.error = UiError::Unknown,
-								});
-							} else {
-								auto text = Api::ParseTextWithEntities(&peer->session(), list.front());
-								if (text.empty()) {
-									done(TranslateBoxContentResult{
-										.error = UiError::Unknown,
-									});
-									return;
-								}
-								done(TranslateBoxContentResult{
-									.text = std::move(text),
-									.error = UiError::None,
-								});
-							}
-						})
-					.fail(
-						[done](const MTP::Error &error)
-						{
-							done(TranslateBoxContentResult{
-								.error = UiError::Unknown,
-							});
-						})
-					.send();
+				const auto manager = Ayu::Translator::TranslateManager::currentInstance();
+				if (!manager) {
+					done(TranslateBoxContentResult{ .error = UiError::Unknown });
+					return;
+				}
+				auto items = std::vector<Ayu::Translator::TranslateManager::BatchItem>{
+					{
+						.peer = peer->id,
+						.msg = MsgId(request->msgId),
+						.text = request->text,
+					},
+				};
+				manager->translateBatch(
+					&peer->session(),
+					std::move(items),
+					to.twoLetterCode(),
+					crl::guard(box, [=](int, const TextWithEntities &text, const QString &provider) {
+						if (text.empty()) {
+							done(TranslateBoxContentResult{ .error = UiError::Unknown });
+							return;
+						}
+						auto shown = text;
+						if (!provider.isEmpty()) {
+							shown.append(u"\n\n"_q).append(tr::italic(
+								u"Translated by "_q + Ayu::Translator::ProviderDisplayName(provider)));
+						}
+						done(TranslateBoxContentResult{
+							.text = std::move(shown),
+							.error = UiError::None,
+						});
+					}),
+					[] {});
 			},
 		});
 }
